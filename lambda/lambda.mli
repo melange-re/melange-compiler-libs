@@ -160,6 +160,11 @@ type is_safe =
   | Safe
   | Unsafe
 
+type recursive_module_shape =
+  | Function
+  | Lazy
+  | Class
+
 type pointer_info =
   | Pt_constructor of
     { name: string
@@ -176,6 +181,7 @@ type pointer_info =
   | Pt_builtin_boolean
   | Pt_shape_none
   | Pt_assertfalse
+  | Pt_recursive_module_shape of recursive_module_shape
   | Pt_na
 
 type lazy_block_tag =
