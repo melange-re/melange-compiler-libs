@@ -1550,6 +1550,11 @@ let rec copy ?partial ?keep_names ?scope ?(unscoped = empty_unscoped_mapping)
 (**** Variants of instantiations ****)
 
 let instance ?partial sch =
+  if partial = None && get_level sch <> generic_level then
+    match get_desc sch with
+    | Tsubst (ty, _) -> ty
+    | _ -> sch
+  else
   let partial =
     match partial with
       None -> None
