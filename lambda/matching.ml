@@ -3751,6 +3751,16 @@ let rec lower_bind v arg lam =
 let bind_check kind v arg lam =
   match (kind, arg) with
   | _, Lvar _ -> bind kind v arg lam
+  | Alias,
+    Lprim
+      ((Pfield
+          (_, _, _, (Fld_record _ | Fld_record_inline _ | Fld_record_extension _))
+       | Pfloatfield
+          (_, (Fld_record _ | Fld_record_inline _ | Fld_record_extension _))), _, _)
+    when !Config.bs_only ->
+      (* An immutable record view does not make the JavaScript object immutable.
+         Capture pattern fields before guards or branch bodies can mutate them. *)
+      bind StrictOpt v arg lam
   | Alias, _ -> lower_bind v arg lam
   | _, _ -> bind kind v arg lam
 
