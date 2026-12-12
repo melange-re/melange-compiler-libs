@@ -1052,7 +1052,7 @@ let message = function
   | Preprocessor s -> msg "%s" s
   | Useless_record_with ->
       msg "all the fields are explicitly listed in this record:@ \
-           the %a clause is useless."
+           the %a clause copies no fields, but its source is still evaluated."
         Style.inline_code "with"
   | Bad_module_name (modname) ->
       msg "bad source file name: %a is not a valid module name."
