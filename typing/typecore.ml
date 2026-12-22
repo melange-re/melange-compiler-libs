@@ -935,6 +935,7 @@ type module_variables =
 
 type type_pat_state =
   { mutable tps_pattern_variables: pattern_variable list;
+    mutable tps_pattern_names: Misc.Stdlib.String.Set.t;
     mutable tps_pattern_force: (unit -> unit) list;
     mutable tps_module_variables: module_variables;
     (* Mutation will not change the constructor of [tps_module_variables], just
@@ -961,7 +962,10 @@ let create_type_pat_state ?cont allow_modules =
     | Modules_ignored -> Modvars_ignored
     | Modules_rejected -> Modvars_rejected
   in
-  { tps_pattern_variables = continuation_variable cont;
+  let variables = continuation_variable cont in
+  { tps_pattern_variables = variables;
+    tps_pattern_names =
+      Misc.Stdlib.String.Set.of_list (List.map (fun pv -> Ident.name pv.pv_id) variables);
     tps_module_variables;
     tps_pattern_force = [];
   }
@@ -969,17 +973,20 @@ let create_type_pat_state ?cont allow_modules =
 (* Copy mutable fields. Used in typechecking or-patterns. *)
 let copy_type_pat_state
       { tps_pattern_variables;
+        tps_pattern_names;
         tps_module_variables;
         tps_pattern_force;
       }
   =
   { tps_pattern_variables;
+    tps_pattern_names;
     tps_module_variables;
     tps_pattern_force;
   }
 
 let blit_type_pat_state ~src ~dst =
   dst.tps_pattern_variables <- src.tps_pattern_variables;
+  dst.tps_pattern_names <- src.tps_pattern_names;
   dst.tps_module_variables <- src.tps_module_variables;
   dst.tps_pattern_force <- src.tps_pattern_force;
 ;;
@@ -997,8 +1004,7 @@ let maybe_add_pattern_variables_ghost loc_let env pv =
 
 let enter_variable ?(is_module=false) ?(is_as_variable=false) tps loc name ty
     attrs =
-  if List.exists (fun {pv_id; _} -> Ident.name pv_id = name.txt)
-      tps.tps_pattern_variables
+  if Misc.Stdlib.String.Set.mem name.txt tps.tps_pattern_names
   then Error.log_or_raise loc Env.empty (Multiply_bound_variable name.txt);
   let id =
     if is_module then begin
@@ -1027,6 +1033,7 @@ let enter_variable ?(is_module=false) ?(is_as_variable=false) tps loc name ty
       Ident.create_local name.txt
   in
   let pv_uid = Uid.mk ~current_unit:(Env.get_current_unit ()) in
+  tps.tps_pattern_names <- Misc.Stdlib.String.Set.add name.txt tps.tps_pattern_names;
   tps.tps_pattern_variables <-
     {pv_id = id;
      pv_type = ty;
@@ -2505,6 +2512,7 @@ and type_pat_aux
       blit_type_pat_state
         ~src:
           { tps_pattern_variables = tps1.tps_pattern_variables;
+            tps_pattern_names = tps1.tps_pattern_names;
             (* We want to propagate all pattern forces, regardless of
                which branch they were found in.
             *)
