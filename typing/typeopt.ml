@@ -90,7 +90,6 @@ let cannot_inhabit_none_like_value (typ : Types.type_expr) (env : Env.t) =
                             _ }]; _ } -> true
                       | _ -> false) constructor.cd_attributes
                 | Cstr_tuple _ | Cstr_record _ -> false) constructors)
-          | _ -> true
           end)
     | Ttuple _
     | Tvariant _
