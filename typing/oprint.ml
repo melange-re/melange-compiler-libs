@@ -291,6 +291,12 @@ let print_arg_label ppf (lbl : Asttypes.arg_label) =
   | Labelled s -> fprintf ppf "%a:" print_lident s
   | Optional s -> fprintf ppf "?%a:" print_lident s
 
+(* When Js is shadowed, the path can retain the wrapped unit name. *)
+let is_js_oo = function
+  | Oide_dot (Oide_ident { printed_name = "Js" }, "OO")
+  | Oide_ident { printed_name = "Js__OO" } -> true
+  | _ -> false
+
 let rec print_out_type ppf =
   function
   | Otyp_alias {non_gen; aliased; alias } ->
@@ -359,22 +365,16 @@ and print_simple_out_type ppf =
         else tyl
       in
           fprintf ppf "@[<0>(%a@ [@u])@]" print_out_type_1 res
-  | Otyp_constr (Oide_dot (Oide_dot ((Oide_ident { printed_name = "Js__Js_OO" }), "Meth" ),name),
-        [tyl])
-  | Otyp_constr (Oide_dot (Oide_dot (Oide_dot (Oide_ident { printed_name = "Js" }, "OO" ) , "Meth" ),name),
-        [tyl])
-    ->
+  | Otyp_constr (Oide_dot (Oide_dot (oo, "Meth"), name), [tyl])
+    when is_js_oo oo ->
       let res =
         if name = "arity0" then
           Otyp_arrow (Nolabel, Otyp_constr (Oide_ident { printed_name = "unit" }, []),tyl)
         else tyl
       in
       fprintf ppf "@[<0>(%a@ [@mel.meth])@]" print_out_type_1 res
-  | Otyp_constr (Oide_dot (Oide_dot ((Oide_ident { printed_name = "Js__Js_OO" }), "Callback" ),_),
-        [tyl])
-  | Otyp_constr (Oide_dot (Oide_dot (Oide_dot (Oide_ident { printed_name = "Js" }, "OO" ), "Callback" ), _),
-      [tyl])
-    ->
+  | Otyp_constr (Oide_dot (Oide_dot (oo, "Callback"), _), [tyl])
+    when is_js_oo oo ->
       fprintf ppf "@[<0>(%a@ [@mel.this])@]" print_out_type_1 tyl
   | Otyp_constr (id, tyl) ->
       pp_open_box ppf 0;
