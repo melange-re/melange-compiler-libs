@@ -1,0 +1,5 @@
+(include_subdirs no)
+
+(test
+ (name location_test)
+ (libraries melange_compiler_libs))

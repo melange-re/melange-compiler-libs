@@ -481,6 +481,42 @@ let infer_line_numbers
   | _, _ ->
       lines
 
+(* Source offsets count bytes. For the underline, approximate the display
+   width of common combining marks, full-width characters and emoji. Exact
+   shaping and the width of ambiguous characters depend on the terminal. *)
+let terminal_width u =
+  let n = Uchar.to_int u in
+  let between lo hi = lo <= n && n <= hi in
+  if n < 0x300 then 1
+  else if
+    (* Combining marks, formatting characters and emoji modifiers. *)
+    between 0x0300 0x036f || between 0x0591 0x05bd ||
+    between 0x064b 0x065f || between 0x1ab0 0x1aff ||
+    between 0x1dc0 0x1dff || between 0x200b 0x200f ||
+    between 0x202a 0x202e || between 0x2060 0x206f ||
+    between 0x20d0 0x20ff || between 0xfe00 0xfe0f ||
+    between 0xfe20 0xfe2f || n = 0xfeff ||
+    between 0x1f3fb 0x1f3ff || between 0xe0020 0xe007f ||
+    between 0xe0100 0xe01ef
+  then 0
+  else if
+    (* Hangul, CJK, full-width forms and emoji. *)
+    between 0x1100 0x115f || n = 0x2329 || n = 0x232a ||
+    (between 0x2e80 0xa4cf && n <> 0x303f) || between 0xac00 0xd7a3 ||
+    between 0xf900 0xfaff || between 0xfe10 0xfe19 ||
+    between 0xfe30 0xfe6f || between 0xff01 0xff60 ||
+    between 0xffe0 0xffe6 || between 0x17000 0x18dff ||
+    between 0x1b000 0x1b2ff || between 0x1f300 0x1f64f ||
+    between 0x1f680 0x1f6ff || between 0x1f900 0x1faff ||
+    between 0x20000 0x3fffd
+  then 2
+  else 1
+
+let without_cr line =
+  if String.contains line '\r' then
+    String.concat "" (String.split_on_char '\r' line)
+  else line
+
 (* [get_lines] must return the lines to highlight, given starting and ending
    positions.
 
@@ -522,7 +558,7 @@ let highlight_quote ppf
     | [] | [("", _, _)] -> ()
     | [(line, line_nb, line_start_cnum)] ->
         (* Single-line error *)
-        Fmt.fprintf ppf "%s | %s@," line_nb line;
+        Fmt.fprintf ppf "%s | %s@," line_nb (without_cr line);
         Fmt.fprintf ppf "%*s   " (String.length line_nb) "";
         (* Iterate up to [rightmost], which can be larger than the length of
            the line because we may point to a location after the end of the
@@ -532,19 +568,38 @@ let highlight_quote ppf
                        ^
              Did you forget ...
            ]} *)
+        let next = ref 0 and marked = ref false in
         for i = 0 to rightmost.pos_cnum - line_start_cnum - 1 do
           let pos = line_start_cnum + i in
-          if ISet.is_start iset ~pos <> None then
-            Fmt.fprintf ppf "@{<%s>" highlight_tag;
-          if ISet.mem iset ~pos then Fmt.pp_print_char ppf '^'
-          else if i < String.length line then begin
-            (* For alignment purposes, align using a tab for each tab in the
-               source code *)
-            if line.[i] = '\t' then Fmt.pp_print_char ppf '\t'
-            else Fmt.pp_print_char ppf ' '
+          if ISet.is_start iset ~pos <> None then begin
+            marked := false;
+            Fmt.fprintf ppf "@{<%s>" highlight_tag
           end;
-          if ISet.is_end iset ~pos <> None then
+          (* Keep tag boundaries byte-accurate, but print each scalar once. *)
+          if i = !next then begin
+            let mark = ISet.mem iset ~pos in
+            if i >= String.length line then begin
+              incr next;
+              if mark then (marked := true; Fmt.pp_print_char ppf '^')
+            end else begin
+              let d = String.get_utf_8_uchar line i in
+              next := i + Uchar.utf_decode_length d;
+              match line.[i] with
+              | '\r' -> ()
+              | '\t' when not mark -> Fmt.pp_print_char ppf '\t'
+              | _ ->
+                  let width = terminal_width (Uchar.utf_decode_uchar d) in
+                  if mark && width > 0 then marked := true;
+                  for _ = 1 to width do
+                    Fmt.pp_print_char ppf (if mark then '^' else ' ')
+                  done
+            end
+          end;
+          if ISet.is_end iset ~pos <> None then begin
+            (* Keep an error on a zero-width character visible. *)
+            if not !marked then Fmt.pp_print_char ppf '^';
             Fmt.fprintf ppf "@}"
+          end
         done;
         Fmt.fprintf ppf "@}@,"
     | _ ->
@@ -552,9 +607,10 @@ let highlight_quote ppf
         Fmt.pp_two_columns ~sep:"|" ~max_lines ppf
         @@ List.map (fun (line, line_nb, line_start_cnum) ->
           let line = String.mapi (fun i car ->
-            if ISet.mem iset ~pos:(line_start_cnum + i) then car else '.'
+            if car = '\r' || ISet.mem iset ~pos:(line_start_cnum + i)
+            then car else '.'
           ) line in
-          (line_nb, line)
+          (line_nb, without_cr line)
         ) lines
     end;
     Fmt.fprintf ppf "@]"
@@ -589,8 +645,8 @@ let lines_around
           add_line ()
       | Some c ->
           incr cur;
+          (* Keep CR bytes until printing so source offsets remain valid. *)
           match c with
-          | '\r' -> loop ()
           | '\n' -> add_line (); loop ()
           | _ -> Buffer.add_char b c; loop ()
     end
