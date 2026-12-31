@@ -434,12 +434,12 @@ val read_signature: Unit_info.Artifact.t -> signature
 val save_signature:
   ?check_exists:unit ->
   alerts:alerts -> Types.signature -> Unit_info.Artifact.t
-  -> Cmi_format.cmi_infos
+  -> Cmi_format.saved_cmi
         (* Arguments: signature, module name, file name. *)
 val save_signature_with_imports:
   ?check_exists:unit ->
   alerts:alerts -> signature -> Unit_info.Artifact.t -> crcs
-  -> Cmi_format.cmi_infos
+  -> Cmi_format.saved_cmi
         (* Arguments: signature, module name, file name,
            imported units with their CRCs. *)
 

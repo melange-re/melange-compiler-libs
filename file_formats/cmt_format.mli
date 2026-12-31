@@ -96,7 +96,7 @@ val save_cmt :
   Unit_info.Artifact.t ->
   binary_annots ->
   Env.t -> (* initial env *)
-  Cmi_format.cmi_infos option -> (* if a .cmi was generated *)
+  Cmi_format.saved_cmi option -> (* if a .cmi was generated *)
   Shape.t option ->
   unit
 

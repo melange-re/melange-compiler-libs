@@ -27,10 +27,15 @@ type cmi_infos = {
     cmi_flags : pers_flags list;
 }
 
-(* write the magic + the cmi information *)
-val output_cmi : string -> out_channel -> cmi_infos -> Digest.BLAKE128.t
+type saved_cmi = private {
+  info : cmi_infos;
+  uncompressed_header : string option;
+}
+(** An interface and, when reusable, its header for the companion CMT or CMTI. *)
 
-val create_cmi : ?check_exists:unit -> string -> cmi_infos -> Digest.t
+val output_cmi : string -> out_channel -> saved_cmi -> Digest.BLAKE128.t
+
+val create_cmi : ?check_exists:unit -> string -> cmi_infos -> Digest.t * saved_cmi
 
 (* read the cmi information (the magic is supposed to have already been read) *)
 val input_cmi : in_channel -> cmi_infos

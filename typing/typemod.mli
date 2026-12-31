@@ -58,7 +58,7 @@ val modtype_of_package:
 
 val save_signature:
   Unit_info.t -> Typedtree.signature -> Env.t ->
-  Cmi_format.cmi_infos -> unit
+  Cmi_format.saved_cmi -> unit
 
 val package_units:
   Env.t -> string list -> Unit_info.Artifact.t -> Typedtree.module_coercion

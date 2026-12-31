@@ -339,8 +339,7 @@ let save_cmi ?check_exists penv psig pm =
         cmi_crcs = imports;
         cmi_flags = flags;
       } = cmi in
-      let crc =
-      create_cmi ?check_exists filename cmi in
+      let crc, saved = create_cmi ?check_exists filename cmi in
       (* Enter signature in persistent table so that imports()
          will also return its crc *)
       let ps =
@@ -350,7 +349,8 @@ let save_cmi ?check_exists penv psig pm =
           ps_flags = flags;
           ps_visibility = visibility
         } in
-      save_pers_struct penv crc ps pm
+      save_pers_struct penv crc ps pm;
+      saved
     )
     ~exceptionally:(fun () -> remove_file filename)
 

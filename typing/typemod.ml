@@ -3643,7 +3643,7 @@ let package_units initial_env objfiles target_cmi =
           sg target_cmi imports
       in
       Cmt_format.save_cmt (Unit_info.companion_cmt target_cmi)
-        (Cmt_format.Packed (cmi.Cmi_format.cmi_sign, objfiles)) initial_env
+        (Cmt_format.Packed (cmi.Cmi_format.info.cmi_sign, objfiles)) initial_env
         (Some cmi) (Some shape);
     end;
     Tcoerce_none

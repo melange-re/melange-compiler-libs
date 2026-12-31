@@ -2700,8 +2700,7 @@ let save_signature_with_transform ?check_exists cmi_transform ~alerts sg cmi_inf
     Persistent_env.Persistent_signature.{ cmi; filename; visibility = Visible }
   in
   let pm = save_sign_of_cmi pers_sig in
-  Persistent_env.save_cmi ?check_exists !persistent_env pers_sig pm;
-  cmi
+  Persistent_env.save_cmi ?check_exists !persistent_env pers_sig pm
 
 let save_signature ?check_exists ~alerts sg cmi =
   save_signature_with_transform ?check_exists (fun cmi -> cmi) ~alerts sg cmi

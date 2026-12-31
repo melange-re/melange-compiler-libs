@@ -81,32 +81,38 @@ let read_cmi filename =
       close_in ic;
       raise (Error e)
 
-let output_cmi filename oc cmi =
-(* beware: the provided signature must have been substituted for saving *)
-  output_string oc Config.cmi_magic_number;
-  Compression.output_value oc ((cmi.cmi_name, cmi.cmi_sign) : header);
-  flush oc;
-  let crc = Digest.BLAKE128.file filename in
+type saved_cmi = { info : cmi_infos; uncompressed_header : string option }
+
+let output_cmi filename oc { info = cmi; uncompressed_header } =
+  (* An uncompressed CMT embeds the exact CMI header, but uses a different
+     digest. Keep the compressed writer when the encoded bytes differ. *)
+  let crc =
+    match uncompressed_header with
+    | Some header ->
+        output_string oc header;
+        Digest.BLAKE128.string header
+    | None ->
+        output_string oc Config.cmi_magic_number;
+        Compression.output_value oc ((cmi.cmi_name, cmi.cmi_sign) : header);
+        flush oc;
+        Digest.BLAKE128.file filename
+  in
   let crcs = (cmi.cmi_name, Some crc) :: cmi.cmi_crcs in
   output_value oc (crcs : crcs);
   output_value oc (cmi.cmi_flags : flags);
   crc
 
-(* This function is also called by [save_cmt] as cmi_format is subset of
-       cmt_format, so dont close the channel yet
-*)
 let create_cmi ?check_exists filename (cmi : cmi_infos) =
   (* beware: the provided signature must have been substituted for saving *)
-  let content =
-    Config.cmi_magic_number ^ Marshal.to_string  (cmi.cmi_name, cmi.cmi_sign) []
-    (* checkout [output_value] in {!Pervasives} module *)
+  let header =
+    Config.cmi_magic_number ^ Marshal.to_string (cmi.cmi_name, cmi.cmi_sign) []
   in
-  let crc = Digest.string content in
+  let crc = Digest.string header in
   let cmi_infos =
     if check_exists <> None && Sys.file_exists filename then
       Some (read_cmi filename)
     else None in
-  match cmi_infos with
+  begin match cmi_infos with
   | Some {cmi_name = _; cmi_sign = _; cmi_crcs = (old_name, Some old_crc)::rest ; cmi_flags}
     (* TODO: design the cmi format so that we don't need read the whole cmi *)
     when
@@ -114,15 +120,19 @@ let create_cmi ?check_exists filename (cmi : cmi_infos) =
       crc = old_crc &&
       cmi.cmi_crcs = rest &&
       cmi_flags = cmi.cmi_flags ->
-      crc
+      ()
   | _ ->
       let crcs = (cmi.cmi_name, Some crc) :: cmi.cmi_crcs in
       let oc = open_out_bin filename in
-      output_string oc content;
+      output_string oc header;
       output_value oc crcs;
       output_value oc cmi.cmi_flags;
-      close_out oc;
-      crc
+      close_out oc
+  end;
+  let uncompressed_header =
+    if Compression.compression_supported then None else Some header
+  in
+  crc, { info = cmi; uncompressed_header }
 
 
 (* Error report *)
