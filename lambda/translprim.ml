@@ -372,18 +372,15 @@ let lookup_primitive_and_mark_used loc p env path =
   | External _ as e -> add_used_primitive loc env path; e
   | x -> x
 
-(* Check the typed operands before [%identity] erases [Obj.repr]. Melange
-   represents [Some "x"] as a string, but [Some None] and [Some 1L] are
-   objects and still need structural equality. *)
-let is_constant_constructor exp =
-  match exp.exp_desc with
-  | Texp_construct (_, { cstr_tag = Cstr_constant _ }, _)
-  | Texp_variant (_, None) -> true
-  | Texp_construct (_, cstr,
-      [{ exp_desc = Texp_constant (Const_string _ | Const_char _ | Const_int _
-                                   | Const_int32 _ | Const_float _) }]) ->
-      !Config.bs_only && Datarepr.constructor_has_optional_shape cstr
-  | _ -> false
+let simplify_constant_constructor = function
+  | Equal -> true
+  | Not_equal -> true
+  | Less_equal -> false
+  | Less_than -> false
+  | Greater_equal -> false
+  | Greater_than -> false
+  | Compare -> false
+  | Max | Min | Null | Undefined | Nullable -> false
 
 (* The following function computes the greatest lower bound in the
    semilattice of array kinds:
@@ -409,7 +406,7 @@ let glb_array_type t1 t2 =
 
 (* Specialize a primitive from available type information. *)
 
-let specialize_primitive env ty prim =
+let specialize_primitive env ty ~has_constant_constructor prim =
   let param_tys =
     match is_function_type env ty with
     | None -> []
@@ -476,7 +473,10 @@ let specialize_primitive env ty prim =
       else None
     end
   | Comparison(comp, Compare_generic), p1 :: _ ->
-    if (is_base_type env p1 Predef.path_int
+    if (has_constant_constructor
+        && simplify_constant_constructor comp) then begin
+      Some (Comparison(comp, Compare_ints))
+    end else if (is_base_type env p1 Predef.path_int
         || is_base_type env p1 Predef.path_char
         || (maybe_pointer_type env p1 = Immediate)) then begin
       Some (Comparison(comp, Compare_ints))
@@ -947,8 +947,9 @@ let check_primitive_arity loc p =
 
 let transl_primitive loc p env ty path =
   let prim = lookup_primitive_and_mark_used (to_location loc) p env path in
+  let has_constant_constructor = false in
   let prim =
-    match specialize_primitive env ty prim with
+    match specialize_primitive env ty ~has_constant_constructor prim with
     | None -> prim
     | Some prim -> prim
   in
@@ -1034,22 +1035,44 @@ let primitive_needs_event_after = function
 let transl_primitive_application loc p env ty path exp args arg_exps =
   let prim =
     lookup_primitive_and_mark_used (to_location loc) p env (Some path) in
+  let has_constant_constructor =
+    match arg_exps with
+    | [_; {exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}]
+    | [{exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}; _]
+    | [_; {exp_desc = Texp_variant(_, None)}]
+    | [{exp_desc = Texp_variant(_, None)}; _] -> true
+    | [a; b] when !Config.bs_only ->
+        (* A user-defined Some may hide an existential. Delimited strings
+           may still contain JavaScript escapes. *)
+        let is_unboxed_some e =
+          match e.exp_desc with
+          | Texp_construct(_, _, [{exp_desc = Texp_constant
+              (Const_string (_, _, None) | Const_int _ | Const_char _
+               | Const_int32 _ | Const_float _)}]) ->
+              is_base_type e.exp_env e.exp_type Predef.path_option
+          | _ -> false
+        in
+        is_unboxed_some a || is_unboxed_some b
+    | _ -> false
+  in
   let prim =
-    match specialize_primitive env ty prim with
-    | Some prim -> prim
+    match specialize_primitive env ty ~has_constant_constructor prim with
     | None -> prim
+    | Some prim -> prim
   in
-  let prim =
-    match prim, arg_exps with
-    | Comparison (((Equal | Not_equal) as comp), Compare_generic), [a; b]
-      when is_constant_constructor a || is_constant_constructor b ->
-        Comparison (comp, Compare_ints)
-    | _ -> prim
+  let lam =
+    lambda_of_prim p.Primitive.prim_name prim loc args (Some arg_exps)
   in
-  let lam = lambda_of_prim p.prim_name prim loc args (Some arg_exps) in
-  match exp with
-  | Some exp when primitive_needs_event_after prim -> event_after loc exp lam
-  | _ -> lam
+  let lam =
+    if primitive_needs_event_after prim then begin
+      match exp with
+      | None -> lam
+      | Some exp -> event_after loc exp lam
+    end else begin
+      lam
+    end
+  in
+  lam
 
 (* Error report *)
 
