@@ -371,12 +371,7 @@ let simplify_constant_constructor = function
   | Greater_equal -> false
   | Greater_than -> false
   | Compare -> false
-  | Max -> false
-  | Min -> false
-  | Null -> true
-  | Undefined -> true
-  | Nullable -> true
-
+  | Max | Min | Null | Undefined | Nullable -> false
 
 (* The following function computes the greatest lower bound in the
    semilattice of array kinds:
@@ -402,7 +397,7 @@ let glb_array_type t1 t2 =
 
 (* Specialize a primitive from available type information. *)
 
-let specialize_primitive env ty prim =
+let specialize_primitive env ty ~has_constant_constructor prim =
   let param_tys =
     match is_function_type env ty with
     | None -> []
@@ -468,8 +463,15 @@ let specialize_primitive env ty prim =
       if useful then Some (Primitive (Pmakeblock(tag, tag_info, mut, Some shape), arity))
       else None
     end
+  (* Booleans are immediate in OCaml but have their own JavaScript values. *)
+  | Comparison(comp, Compare_generic), p1 :: _
+    when !Config.bs_only && is_base_type env p1 Predef.path_bool ->
+    Some (Comparison(comp, Compare_bools))
   | Comparison(comp, Compare_generic), p1 :: _ ->
-    if (is_base_type env p1 Predef.path_int
+    if (has_constant_constructor
+        && simplify_constant_constructor comp) then begin
+      Some (Comparison(comp, Compare_ints))
+    end else if (is_base_type env p1 Predef.path_int
         || is_base_type env p1 Predef.path_char
         || (maybe_pointer_type env p1 = Immediate)) then begin
       Some (Comparison(comp, Compare_ints))
@@ -485,8 +487,6 @@ let specialize_primitive env ty prim =
       Some (Comparison(comp, Compare_int32s))
     end else if is_base_type env p1 Predef.path_int64 then begin
       Some (Comparison(comp, Compare_int64s))
-    end else if is_base_type env p1 Predef.path_bool then begin
-      Some (Comparison(comp, Compare_bools))
     end else begin
       None
     end
@@ -897,8 +897,9 @@ let check_primitive_arity loc p =
 
 let transl_primitive loc p env ty path =
   let prim = lookup_primitive_and_mark_used (to_location loc) p env path in
+  let has_constant_constructor = false in
   let prim =
-    match specialize_primitive env ty prim with
+    match specialize_primitive env ty ~has_constant_constructor prim with
     | None -> prim
     | Some prim -> prim
   in
@@ -976,49 +977,46 @@ let primitive_needs_event_after = function
     -> false
 
 let transl_primitive_application loc p env ty path exp args arg_exps =
-  let primitives_table = Lazy.force primitives_table in
   let prim =
     lookup_primitive_and_mark_used (to_location loc) p env (Some path) in
-  let prim_name = p.prim_name in
-  let maybe_prim = match arg_exps with
-    | [arg1; _] when
-        is_base_type env arg1.exp_type Predef.path_bool
-        && Hashtbl.mem primitives_table prim_name
-        ->
-        specialize_primitive env ty (Hashtbl.find primitives_table prim_name)
-    | _ ->
-      let has_constant_constructor =
-        match arg_exps with
-        | [_; {exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}]
-        | [{exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}; _]
-        | [_; {exp_desc = Texp_variant(_, None)}]
-        | [{exp_desc = Texp_variant(_, None)}; _] -> true
-        | _ -> false
-      in
-      if has_constant_constructor then
-        match Hashtbl.find_opt primitives_table prim_name with
-        | Some (Comparison(comp, _)) when simplify_constant_constructor comp ->
-          specialize_primitive env ty prim
-        | Some _
-        | None -> specialize_primitive env ty prim
-      else
-        specialize_primitive env ty prim
-    in
-    let prim = match maybe_prim with
-    | Some prim -> prim
+  let has_constant_constructor =
+    match arg_exps with
+    | [_; {exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}]
+    | [{exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}; _]
+    | [_; {exp_desc = Texp_variant(_, None)}]
+    | [{exp_desc = Texp_variant(_, None)}; _] -> true
+    | [a; b] when !Config.bs_only ->
+        (* A user-defined Some may hide an existential. Delimited strings
+           may still contain JavaScript escapes. *)
+        let is_unboxed_some e =
+          match e.exp_desc with
+          | Texp_construct(_, _, [{exp_desc = Texp_constant
+              (Const_string (_, _, None) | Const_int _ | Const_char _
+               | Const_int32 _ | Const_float _)}]) ->
+              is_base_type e.exp_env e.exp_type Predef.path_option
+          | _ -> false
+        in
+        is_unboxed_some a || is_unboxed_some b
+    | _ -> false
+  in
+  let prim =
+    match specialize_primitive env ty ~has_constant_constructor prim with
     | None -> prim
-    in
-    let lam = lambda_of_prim prim_name prim loc args (Some arg_exps) in
-    let lam =
-      if primitive_needs_event_after prim then begin
-        match exp with
-        | None -> lam
-        | Some exp -> event_after loc exp lam
-      end else begin
-        lam
-      end
-    in
-    lam
+    | Some prim -> prim
+  in
+  let lam =
+    lambda_of_prim p.Primitive.prim_name prim loc args (Some arg_exps)
+  in
+  let lam =
+    if primitive_needs_event_after prim then begin
+      match exp with
+      | None -> lam
+      | Some exp -> event_after loc exp lam
+    end else begin
+      lam
+    end
+  in
+  lam
 
 (* Error report *)
 
