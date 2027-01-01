@@ -945,11 +945,28 @@ let check_primitive_arity loc p =
   if not ok
   then raise(Error(loc, Wrong_arity_builtin_primitive p.Primitive.prim_name))
 
+let is_constant_constructor e =
+  match e.exp_desc with
+  | Texp_construct(_, {cstr_tag = Cstr_constant _}, _)
+  | Texp_variant(_, None) -> true
+  (* A user-defined Some may hide an existential. Delimited strings
+     may still contain JavaScript escapes. *)
+  | Texp_construct(_, _, [{exp_desc =
+      (Texp_constant (Const_string (_, _, None) | Const_int _
+                     | Const_char _ | Const_int32 _ | Const_float _)
+      | Texp_construct(_, {cstr_tag = Cstr_constant _}, _)
+      | Texp_variant(_, None))} as arg]) when !Config.bs_only ->
+      is_base_type e.exp_env e.exp_type Predef.path_option
+      && Typeopt.cannot_inhabit_none_like_value arg.exp_type arg.exp_env
+  | _ -> false
+
 (* Eta-expand a primitive *)
 
-let transl_primitive loc p env ty path =
+let transl_primitive ?first_arg loc p env ty path =
   let prim = lookup_primitive_and_mark_used (to_location loc) p env path in
-  let has_constant_constructor = false in
+  let has_constant_constructor =
+    Option.fold ~none:false ~some:is_constant_constructor first_arg
+  in
   let prim =
     match specialize_primitive env ty ~has_constant_constructor prim with
     | None -> prim
@@ -1039,25 +1056,7 @@ let transl_primitive_application loc p env ty path exp args arg_exps =
     lookup_primitive_and_mark_used (to_location loc) p env (Some path) in
   let has_constant_constructor =
     match arg_exps with
-    | [_; {exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}]
-    | [{exp_desc = Texp_construct(_, {cstr_tag = Cstr_constant _}, _)}; _]
-    | [_; {exp_desc = Texp_variant(_, None)}]
-    | [{exp_desc = Texp_variant(_, None)}; _] -> true
-    | [a; b] when !Config.bs_only ->
-        (* A user-defined Some may hide an existential. Delimited strings
-           may still contain JavaScript escapes. *)
-        let is_unboxed_some e =
-          match e.exp_desc with
-          | Texp_construct(_, _, [{exp_desc =
-              (Texp_constant (Const_string (_, _, None) | Const_int _
-                             | Const_char _ | Const_int32 _ | Const_float _)
-              | Texp_construct(_, {cstr_tag = Cstr_constant _}, _)
-              | Texp_variant(_, None))} as arg]) ->
-              is_base_type e.exp_env e.exp_type Predef.path_option
-              && Typeopt.cannot_inhabit_none_like_value arg.exp_type arg.exp_env
-          | _ -> false
-        in
-        is_unboxed_some a || is_unboxed_some b
+    | [a; b] -> is_constant_constructor a || is_constant_constructor b
     | _ -> false
   in
   let prim =

@@ -253,9 +253,19 @@ and transl_exp0 ~in_new_scope ~scopes e =
       let inlined = Translattribute.get_inlined_attribute funct in
       let specialised = Translattribute.get_specialised_attribute funct in
       let e = { e with exp_desc = Texp_apply(funct, oargs) } in
+      let func =
+        match funct.exp_desc, oargs with
+        | Texp_ident(path, _, {val_kind = Val_prim p}), [_, Arg arg]
+          when !Config.bs_only && p.prim_arity = 2 ->
+            (* Keep the known operand when eta-expanding e.g. [(=) Red]. *)
+            Translprim.transl_primitive ~first_arg:arg
+              (of_location ~scopes funct.exp_loc) p funct.exp_env funct.exp_type
+              (Some path)
+        | _ -> transl_exp ~scopes funct
+      in
       event_after ~scopes e
         (transl_apply ~scopes ~tailcall ~inlined ~specialised
-           (transl_exp ~scopes funct) oargs (of_location ~scopes e.exp_loc))
+           func oargs (of_location ~scopes e.exp_loc))
   | Texp_match(arg, pat_expr_list, [], partial) ->
       transl_match ~scopes e arg pat_expr_list partial
   | Texp_match(arg, pat_expr_list, eff_pat_expr_list, partial) ->

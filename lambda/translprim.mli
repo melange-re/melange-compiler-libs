@@ -33,6 +33,7 @@ val check_primitive_arity :
   Location.t -> Primitive.description -> unit
 
 val transl_primitive :
+  ?first_arg:Typedtree.expression ->
   Lambda.scoped_location -> Primitive.description -> Env.t ->
   Types.type_expr -> Path.t option -> Lambda.lambda
 
