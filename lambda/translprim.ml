@@ -1048,10 +1048,13 @@ let transl_primitive_application loc p env ty path exp args arg_exps =
            may still contain JavaScript escapes. *)
         let is_unboxed_some e =
           match e.exp_desc with
-          | Texp_construct(_, _, [{exp_desc = Texp_constant
-              (Const_string (_, _, None) | Const_int _ | Const_char _
-               | Const_int32 _ | Const_float _)}]) ->
+          | Texp_construct(_, _, [{exp_desc =
+              (Texp_constant (Const_string (_, _, None) | Const_int _
+                             | Const_char _ | Const_int32 _ | Const_float _)
+              | Texp_construct(_, {cstr_tag = Cstr_constant _}, _)
+              | Texp_variant(_, None))} as arg]) ->
               is_base_type e.exp_env e.exp_type Predef.path_option
+              && Typeopt.cannot_inhabit_none_like_value arg.exp_type arg.exp_env
           | _ -> false
         in
         is_unboxed_some a || is_unboxed_some b
