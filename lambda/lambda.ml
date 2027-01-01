@@ -307,6 +307,11 @@ let equal_value_kind x y =
   | Pintval, Pintval -> true
   | (Pgenval | Pfloatval | Pboxedintval _ | Pintval), _ -> false
 
+type recursive_module_shape =
+  | Function
+  | Lazy
+  | Class
+
 type pointer_info =
   | Pt_constructor of
     { name: string
@@ -321,6 +326,7 @@ type pointer_info =
   | Pt_builtin_boolean
   | Pt_shape_none
   | Pt_assertfalse
+  | Pt_recursive_module_shape of recursive_module_shape
   | Pt_na
 
 let default_pointer_info = Pt_na
