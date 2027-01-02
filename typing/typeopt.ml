@@ -138,7 +138,7 @@ let maybe_pointer exp = maybe_pointer_type exp.exp_env exp.exp_type
 
 (* A constant variant can be immediate even when its constructors have
    different JS types. Relational operators would coerce those values. *)
-let js_ordered_immediate env ty =
+let js_ordered_variant =
   let rec representation : Parsetree.attributes -> _ = function
     | [] -> `Number
     | {attr_name = {txt = "mel.as"; _}; attr_payload; _} :: _ ->
@@ -160,14 +160,34 @@ let js_ordered_immediate env ty =
     | "[]" -> `Number (* always zero, even with [@mel.as] *)
     | _ -> representation c.cd_attributes
   in
+  (* Scan each declaration once without retaining it after compilation. *)
+  let module Cache = Ephemeron.K1.Make(struct
+    type t = Types.type_declaration
+    let equal = ( == )
+    let hash decl = Hashtbl.hash decl.type_uid
+  end) in
+  let cache = Cache.create 7 in
+  fun decl ->
+    match Cache.find_opt cache decl with
+    | Some result -> result
+    | None ->
+        let result =
+          match decl.type_kind with
+          | Type_variant (first :: rest, _) ->
+              let first = kind first in
+              first <> `Unknown && List.for_all (fun c -> kind c = first) rest
+          | _ -> false
+        in
+        Cache.replace cache decl result;
+        result
+
+let js_ordered_immediate env ty =
   match scrape env ty with
   | Some (Tvariant _) -> true (* Polymorphic variant tags are strings. *)
   | Some (Tconstr (path, _, _)) ->
       begin match Env.find_type path env with
-      | {type_kind = Type_variant (first :: rest, _); _} ->
-          let first = kind first in
-          first <> `Unknown && List.for_all (fun c -> kind c = first) rest
-      | _ | exception Not_found -> false
+      | decl -> js_ordered_variant decl
+      | exception Not_found -> false
       end
   | _ -> false
 
