@@ -482,7 +482,9 @@ let specialize_primitive env ty ~has_constant_constructor prim =
       Some (Comparison(comp, Compare_ints))
     end else if (is_base_type env p1 Predef.path_int
         || is_base_type env p1 Predef.path_char
-        || (maybe_pointer_type env p1 = Immediate)) then begin
+        || (maybe_pointer_type env p1 = Immediate &&
+            (not !Config.bs_only || simplify_constant_constructor comp
+             || js_ordered_immediate env p1))) then begin
       Some (Comparison(comp, Compare_ints))
     end else if is_base_type env p1 Predef.path_float then begin
       Some (Comparison(comp, Compare_floats))
