@@ -344,7 +344,15 @@ let field_desc kind id = { kind; name = Ident.name id }
     such as values and types. *)
 module FieldMap = Map.Make(struct
     type t = field_desc
-    let compare = Stdlib.compare
+    (* Nondep may replace a functor parameter's extensible type with exn.
+       Pair the constructors by name, then let Includecore check their
+       types. Keep the distinction for diagnostics. *)
+    let namespace = function
+      | Field_exception -> Field_typext
+      | kind -> kind
+    let compare a b =
+      let c = String.compare a.name b.name in
+      if c <> 0 then c else Stdlib.compare (namespace a.kind) (namespace b.kind)
   end)
 
 let item_ident_name = function
