@@ -136,6 +136,41 @@ let maybe_pointer_type env ty =
 
 let maybe_pointer exp = maybe_pointer_type exp.exp_env exp.exp_type
 
+(* A constant variant can be immediate even when its constructors have
+   different JS types. Relational operators would coerce those values. *)
+let js_ordered_immediate env ty =
+  let rec representation : Parsetree.attributes -> _ = function
+    | [] -> `Number
+    | {attr_name = {txt = "mel.as"; _}; attr_payload; _} :: _ ->
+        begin match attr_payload with
+        | PStr [{pstr_desc = Pstr_eval (e, _); _}] ->
+            begin match e.pexp_desc with
+            | Pexp_constant {pconst_desc = Pconst_string _; _} -> `String
+            | Pexp_constant {pconst_desc = Pconst_integer (_, None); _} -> `Number
+            | Pexp_construct ({txt = Lident ("true" | "false"); _}, None) -> `Bool
+            | _ -> `Unknown
+            end
+        | _ -> `Unknown
+        end
+    | _ :: rest -> representation rest
+  in
+  let kind (c : Types.constructor_declaration) =
+    match Ident.name c.cd_id with
+    | "()" -> `Unknown (* undefined *)
+    | "[]" -> `Number (* always zero, even with [@mel.as] *)
+    | _ -> representation c.cd_attributes
+  in
+  match scrape env ty with
+  | Some (Tvariant _) -> true (* Polymorphic variant tags are strings. *)
+  | Some (Tconstr (path, _, _)) ->
+      begin match Env.find_type path env with
+      | {type_kind = Type_variant (first :: rest, _); _} ->
+          let first = kind first in
+          first <> `Unknown && List.for_all (fun c -> kind c = first) rest
+      | _ | exception Not_found -> false
+      end
+  | _ -> false
+
 type classification =
   | Int
   | Float

@@ -23,6 +23,8 @@ val maybe_pointer_type : Env.t -> Types.type_expr
   -> Lambda.immediate_or_pointer
 val maybe_pointer : Typedtree.expression -> Lambda.immediate_or_pointer
 
+val js_ordered_immediate : Env.t -> Types.type_expr -> bool
+
 val array_type_kind : Env.t -> Types.type_expr -> Lambda.array_kind
 val array_kind : Typedtree.expression -> Lambda.array_kind
 val array_pattern_kind : Typedtree.pattern -> Lambda.array_kind
